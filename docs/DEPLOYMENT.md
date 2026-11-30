@@ -8,6 +8,27 @@ CloudFormation stack. Time needed: about 20 minutes, plus a few minutes of waiti
 > Brand-new AWS accounts may not be allowed to create CloudFront distributions yet - see
 > **step 3a** for the fallback.
 
+## Cloud services used (summary)
+
+| Service | Cloud concept | Role in CampusFind |
+|---------|---------------|--------------------|
+| S3 (site bucket) | Object storage / static hosting | Serves the web app files - no web server |
+| S3 (photos bucket) | Object storage + events | Private photo store; upload triggers processing |
+| CloudFront (optional) | CDN, HTTPS | Edge delivery; needs an AWS-verified account |
+| Cognito | Identity as a service | Sign-up, e-mail verification, JWT |
+| API Gateway (REST) | Managed API | Routes + Cognito authorizer + throttling + CORS |
+| Lambda (api, processor, presignup, deployer) | Serverless / FaaS | All application logic, pay per millisecond |
+| DynamoDB | Managed NoSQL | Report records, on-demand capacity, 2 indexes |
+| Rekognition | AI as a service | Photo -> labels and dominant colours |
+| SES / SNS | Managed messaging | Match e-mails / alarm e-mails |
+| CloudWatch | Monitoring | Logs, dashboard, 3 alarms |
+| IAM | Access management | One least-privilege role per function |
+| CloudFormation / SSM | Infrastructure as code | One template creates all 35 resources |
+
+How one report flows: browser -> Cognito (sign in) -> API Gateway (JWT check) -> Lambda `api` -> DynamoDB;
+photo -> S3 (presigned POST) -> S3 event -> Lambda `processor` -> Rekognition -> DynamoDB -> SES e-mails.
+See the report (`docs/CampusFind_Project_Report.pdf`) for the full explanation.
+
 ## 0. Prerequisites
 
 | Need | Details |
@@ -93,6 +114,26 @@ dashboard* > *Request production access*).
 4. Sign out, sign up a **second** (verified) user and report *I found something* with a similar
    photo, same category/place and a close date.
 5. Both users get a "possible match" e-mail, and *My reports > the item* shows the match with a score.
+
+### 5a. Quick checks from a terminal (no login needed)
+
+Replace `SITE` and `API` with the stack outputs `SiteUrl` and `ApiUrl`.
+
+```bash
+curl -s -o /dev/null -w "%{http_code}
+" "$SITE/"            # 200  -> site is published
+curl -s "$SITE/config.js"                                      # real Cognito + API ids were injected
+curl -s -o /dev/null -w "%{http_code}
+" "$API/items"         # 401  -> API requires a Cognito token
+curl -s -i -X OPTIONS -H "Origin: http://x" -H "Access-Control-Request-Method: GET" "$API/items" | head -8   # CORS headers present
+```
+
+Domain restriction (replace `CLIENT_ID` with `UserPoolClientId`); a non-college address must be rejected:
+
+```bash
+curl -s -X POST https://cognito-idp.ap-south-1.amazonaws.com/   -H "Content-Type: application/x-amz-json-1.1"   -H "X-Amz-Target: AWSCognitoIdentityProviderService.SignUp"   -d '{"ClientId":"CLIENT_ID","Username":"probe@example.com","Password":"Probe1234x","UserAttributes":[{"Name":"email","Value":"probe@example.com"}]}'
+# -> "PreSignUp failed with error Please sign up with your @thapar.edu email address."
+```
 
 ## 6. Where to look (for the demo)
 
