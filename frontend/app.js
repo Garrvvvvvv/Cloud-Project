@@ -58,6 +58,10 @@
     const a = res.AuthenticationResult;
     store.set({ idToken: a.IdToken, refreshToken: a.RefreshToken || keepRefresh });
   };
+  async function signIn(email, password) {
+    const res = await idp("InitiateAuth", { AuthFlow: "USER_PASSWORD_AUTH", ClientId: CFG.clientId, AuthParameters: { USERNAME: email, PASSWORD: password } });
+    saveTokens(res); location.hash = "#/"; render();
+  }
   async function ensureToken() {
     const a = store.get();
     if (!a) throw new Error("not signed in");
@@ -159,8 +163,7 @@
       e.preventDefault(); err.textContent = ""; btn.disabled = true;
       try {
         if (mode === "login") {
-          const res = await idp("InitiateAuth", { AuthFlow: "USER_PASSWORD_AUTH", ClientId: CFG.clientId, AuthParameters: { USERNAME: email.value.trim(), PASSWORD: pass.value } });
-          saveTokens(res); location.hash = "#/"; render();
+          await signIn(email.value.trim(), pass.value);
         } else if (mode === "signup") {
           await idp("SignUp", { ClientId: CFG.clientId, Username: email.value.trim(), Password: pass.value,
             UserAttributes: [{ Name: "email", Value: email.value.trim() }, { Name: "name", Value: name.value.trim() }] });
@@ -184,13 +187,21 @@
         : [h("label", {}, "Password"), pass, mode === "signup" ? h("p", { class: "hint" }, "At least 8 characters with upper-case, lower-case and a number.") : null],
       btn, err);
 
+    const demos = mode === "login" ? (CFG.demoAccounts || []) : [];
+    const demo = demos.length ? h("div", { class: "demo" },
+      h("div", { class: "or" }, h("span", {}, "or try the demo")),
+      h("div", { class: "demo-btns" }, demos.map((a) => h("button", { type: "button", class: "demo-btn", onclick: async (e) => {
+        const b = e.currentTarget; err.textContent = ""; b.disabled = true;
+        try { await signIn(a.email, a.password); } catch (x) { err.textContent = x.message; b.disabled = false; }
+      } }, h("b", {}, "Sign in as " + a.name), h("span", { class: "hint" }, "one click, no password")))),
+      h("p", { class: "hint" }, "Shared demo accounts: anyone can use them, so do not enter personal information.")) : null;
     const tab = (m, label) => h("button", { type: "button", class: mode === m ? "on" : "", onclick: () => authView(m) }, label);
     view.replaceChildren(h("div", { class: "auth" },
       h("div", { class: "hero" },
         h("h1", {}, "Lost something on campus? Found something?"),
         h("p", { class: "sub" }, "Report it with a photo. CampusFind tags the picture automatically and e-mails you when a matching report shows up."),
         h("ul", {}, h("li", {}, "One searchable place instead of scattered chats"), h("li", {}, "Photos tagged by Amazon Rekognition"), h("li", {}, "Automatic matching by tags, category, place and date"))),
-      h("div", { class: "card pad" }, mode !== "confirm" ? h("div", { class: "tabs" }, tab("login", "Sign in"), tab("signup", "Sign up")) : h("h2", {}, "Verify your e-mail"), form)));
+      h("div", { class: "card pad" }, mode !== "confirm" ? h("div", { class: "tabs" }, tab("login", "Sign in"), tab("signup", "Sign up")) : h("h2", {}, "Verify your e-mail"), form, demo)));
     (mode === "signup" ? name : mode === "confirm" ? code : email).focus();
   }
 

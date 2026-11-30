@@ -64,10 +64,15 @@ docs/DEPLOYMENT.md   Step-by-step AWS console deployment guide
 python -I tests/test_matching.py     # unit tests
 pip install "moto[dynamodb,s3,ses,ssm,rekognition]" boto3
 python tests/test_backend_local.py   # real Lambda handlers vs simulated AWS (full report->match->email flow)
+python tests/test_deployer_local.py  # demo users, config.js, pre-sign-up rule (needs: pip install "moto[cognitoidp]")
+node tests/test_login_ui.js          # login page + demo buttons in a simulated browser (needs: npm i jsdom)
+python tests/e2e_live.py <SiteUrl>   # smoke test of the DEPLOYED stack using the demo accounts
 python scripts/package.py            # build dist/campusfind.zip
 ```
 
 Then follow **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** to deploy through the AWS console.
+
+Set `EnableDemoAccounts=true` to get two shared demo users and one-click "Sign in as Demo Alice / Demo Bob" buttons on the login page (for presentations; see the guide, step 5b).
 
 The template has a `UseCloudFront` parameter (default `true`). Set it to `false` on accounts where CloudFront is not enabled yet; the site is then served from S3 static website hosting and photos via presigned URLs.
 

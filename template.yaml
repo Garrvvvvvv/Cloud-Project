@@ -38,6 +38,28 @@ Parameters:
       true = site and photos served through CloudFront (private buckets, HTTPS).
       false = fallback for accounts where CloudFront is not enabled yet: site is served by
       S3 static website hosting (public, HTTP) and photos by short-lived presigned URLs.
+  EnableDemoAccounts:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      true = create two shared demo users and show "Sign in as demo" buttons on the login page.
+      Their password is published in the site's config.js, so use for demos only. false = demo users are removed.
+  DemoPassword:
+    Type: String
+    Default: Demo@Campus2026
+    MinLength: 8
+    Description: Password of the demo users (visible to every visitor while demo accounts are enabled).
+  DemoEmailA:
+    Type: String
+    Default: success+alice@simulator.amazonses.com
+    Description: >-
+      Login e-mail of demo user 1. The default is an SES mailbox-simulator address, which SES accepts even in sandbox
+      mode. Use a verified address if you want to read the match e-mails.
+  DemoEmailB:
+    Type: String
+    Default: success+bob@simulator.amazonses.com
+    Description: Login e-mail of demo user 2 (see DemoEmailA).
 
 Conditions:
   MakeSesIdentity: !Equals [!Ref CreateSesIdentity, 'true']
@@ -230,6 +252,8 @@ Resources:
         ZipFile: |
           import os
           def handler(event, context):
+              if event.get("triggerSource") == "PreSignUp_AdminCreateUser":
+                  return event  # users created by an administrator (e.g. the demo accounts) are trusted
               domain = os.environ.get("ALLOWED_DOMAIN", "").strip().lower()
               email = event["request"]["userAttributes"].get("email", "").lower()
               if domain and not email.endswith("@" + domain):
@@ -377,6 +401,9 @@ Resources:
                   - !Sub arn:aws:s3:::campusfind-site-${AWS::AccountId}-${AWS::Region}/*
                   - !Sub arn:aws:s3:::campusfind-photos-${AWS::AccountId}-${AWS::Region}
                   - !Sub arn:aws:s3:::campusfind-photos-${AWS::AccountId}-${AWS::Region}/*
+              - Effect: Allow
+                Action: [cognito-idp:AdminCreateUser, cognito-idp:AdminSetUserPassword, cognito-idp:AdminDeleteUser]
+                Resource: !GetAtt UserPool.Arn
 
   # ------------------------------------------------------------ compute ----
   PreSignUpLogs:
@@ -465,6 +492,10 @@ Resources:
       ClientId: !Ref UserPoolClient
       ApiUrl: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com/prod
       Version: !Ref DeployVersion
+      DemoEnabled: !Ref EnableDemoAccounts
+      DemoPassword: !Ref DemoPassword
+      DemoEmailA: !Ref DemoEmailA
+      DemoEmailB: !Ref DemoEmailB
 
   # --------------------------------------------------------- API Gateway ----
   Api:

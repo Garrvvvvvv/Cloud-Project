@@ -58,6 +58,15 @@ textarea { min-height: 88px; resize: vertical; }
 .tabs button { flex: 1; }
 .tabs button.on { background: var(--brand-soft); border-color: var(--brand); font-weight: 600; }
 
+/* demo sign-in */
+.demo { margin-top: 18px; }
+.or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .85rem; margin-bottom: 12px; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.demo-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.demo-btn { flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; text-align: left; border-color: var(--brand); background: var(--brand-soft); }
+.demo-btn .hint { margin: 0; }
+@media (max-width: 760px) { .demo-btns { grid-template-columns: 1fr; } }
+
 /* browse */
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 18px; }
 .stat { padding: 14px 16px; }

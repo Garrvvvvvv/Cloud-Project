@@ -12,7 +12,34 @@ import urllib.request
 import boto3
 
 s3 = boto3.client("s3")
+cognito = boto3.client("cognito-idp")
 SITE_DIR = os.path.join(os.environ.get("LAMBDA_TASK_ROOT", "."), "site")
+
+
+def sync_demo_users(p):
+    """Create (or remove) the two shared demo users; return the list shown on the login page."""
+    enabled = p.get("DemoEnabled") == "true"
+    accounts = []
+    for name, email in (("Demo Alice", p.get("DemoEmailA")), ("Demo Bob", p.get("DemoEmailB"))):
+        if not email:
+            continue
+        if enabled:
+            try:
+                cognito.admin_create_user(
+                    UserPoolId=p["UserPoolId"], Username=email, MessageAction="SUPPRESS",
+                    UserAttributes=[{"Name": "email", "Value": email}, {"Name": "email_verified", "Value": "true"},
+                                    {"Name": "name", "Value": name}])
+            except cognito.exceptions.UsernameExistsException:
+                pass
+            cognito.admin_set_user_password(UserPoolId=p["UserPoolId"], Username=email,
+                                            Password=p["DemoPassword"], Permanent=True)
+            accounts.append({"name": name, "email": email, "password": p["DemoPassword"]})
+        else:
+            try:
+                cognito.admin_delete_user(UserPoolId=p["UserPoolId"], Username=email)
+            except cognito.exceptions.UserNotFoundException:
+                pass
+    return accounts
 
 
 def deploy(p):
@@ -20,6 +47,7 @@ def deploy(p):
         "window.CAMPUSFIND = " + json.dumps({
             "region": p["Region"], "userPoolId": p["UserPoolId"],
             "clientId": p["ClientId"], "apiUrl": p["ApiUrl"],
+            "demoAccounts": sync_demo_users(p),
         }, indent=2) + ";\n"
     )
     s3.put_object(Bucket=p["SiteBucket"], Key="config.js", Body=config.encode(),

@@ -71,6 +71,9 @@ The zip holds the Lambda code at its root and the static website under `site/`.
 | CreateSesIdentity | `true`, or `false` if SenderEmail is already verified in SES in this region |
 | DeployVersion | `1` |
 | UseCloudFront | `true` (default). Use `false` if CloudFront is blocked on your account (see 3a) |
+| EnableDemoAccounts | `false` (default). `true` creates two shared demo users and a one-click demo sign-in on the login page (see 5b) |
+| DemoPassword | Password of the demo users (default `Demo@Campus2026`; shown to every visitor while demo accounts are on) |
+| DemoEmailA / DemoEmailB | Login e-mails of the demo users. Defaults are SES mailbox-simulator addresses (`success+alice@simulator.amazonses.com`), which SES accepts in sandbox mode |
 
 5. On the last page tick **"I acknowledge that AWS CloudFormation might create IAM resources"**
    and create the stack.
@@ -114,6 +117,21 @@ dashboard* > *Request production access*).
 4. Sign out, sign up a **second** (verified) user and report *I found something* with a similar
    photo, same category/place and a close date.
 5. Both users get a "possible match" e-mail, and *My reports > the item* shows the match with a score.
+
+### 5b. Demo accounts (one-click sign-in for presentations)
+
+With `EnableDemoAccounts=true` the deployer Lambda creates two Cognito users (**Demo Alice** and **Demo Bob**) with permanent
+passwords and writes them into `config.js`. The login page then shows **"Sign in as Demo Alice / Demo Bob"** buttons - no
+sign-up, no e-mail code. Typical demo: sign in as Alice, report a *lost* bag with a photo, sign out, sign in as Bob, report a
+*found* bag, then open Alice's report to show the match.
+
+* Admin-created users skip the `@thapar.edu` sign-up rule (the pre-sign-up Lambda trusts `PreSignUp_AdminCreateUser`).
+* **Security:** the demo password is public (it is in `config.js`) and anyone can use these accounts. Enable them for the demo,
+  then update the stack with `EnableDemoAccounts=false`: the deployer deletes both users and removes the buttons.
+* Match e-mails for the default demo addresses go to the SES mailbox simulator (accepted, never delivered to an inbox). To read
+  the e-mails, set `DemoEmailA/B` to addresses you have verified in SES.
+* Live smoke test of the deployed stack (signs in as both demo users, uploads a photo, checks Rekognition tags, matching,
+  privacy, then cleans up): `python tests/e2e_live.py <SiteUrl>`.
 
 ### 5a. Quick checks from a terminal (no login needed)
 
@@ -173,6 +191,7 @@ curl -s -X POST https://cognito-idp.ap-south-1.amazonaws.com/   -H "Content-Type
 | Stack fails on `SesSenderIdentity` "already exists" | The address is already an SES identity here. Re-create the stack with `CreateSesIdentity=false`. |
 | Stack fails with "explicit deny in a service control policy" | Your AWS Organization blocks that service/action. Ask the org admin or use an account without that SCP. |
 | `ROLLBACK` on `SiteDeployment` | Open CloudWatch log group `/aws/lambda/campusfind-deployer`; usually a wrong `ArtifactKey`. |
+| Demo buttons do not appear | The stack was created/updated with `EnableDemoAccounts=false`, or `config.js` is cached: update with `true` and hard-refresh. |
 | Sign-up says "Please sign up with your @thapar.edu email" | Domain restriction (`AllowedEmailDomain`). Use an allowed address or set the parameter empty. |
 | No match e-mail | SES sandbox: recipient not verified. Check `/aws/lambda/campusfind-processor` logs for "SES send failed". |
 | Photo stays "Analysing photo..." | Check the processor logs; confirm Rekognition is available in the region and the upload (S3 POST) succeeded. |
