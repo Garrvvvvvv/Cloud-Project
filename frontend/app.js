@@ -138,10 +138,10 @@
         try {
           const { matches } = await api(`/items/${it.itemId}/matches`);
           matchBox.replaceChildren(h("h2", { style: "margin-top:18px" }, "Possible matches"),
-            matches.length ? matches.map((m) => h("div", { class: "match" }, thumb(m.item),
+            ...(matches.length ? matches.map((m) => h("div", { class: "match" }, thumb(m.item),
               h("div", {}, h("b", {}, m.item.title), h("div", { class: "meta" }, `${m.item.location} · ${fmtDate(m.item.date)}`), chips(m.item.labels)),
               h("div", { class: "score" }, Math.round(m.score * 100) + "%")))
-              : h("p", { class: "meta" }, "No matches yet. You will get an email as soon as a similar report appears."));
+              : [h("p", { class: "meta" }, "No matches yet. You will get an email as soon as a similar report appears.")]));
         } catch (x) { matchBox.replaceChildren(h("p", { class: "err" }, x.message)); }
       }
     }
