@@ -1,0 +1,130 @@
+# CampusFind - Deployment Guide (AWS Console)
+
+Deploys the whole stack into **one AWS region (ap-south-1, Mumbai)** with a single
+CloudFormation stack. Time needed: about 20 minutes, plus a few minutes of waiting.
+
+> Status note: the template passes `cfn-lint` and the matcher has unit tests, but update this
+> guide with anything that differs when you run it in your account.
+
+## 0. Prerequisites
+
+| Need | Details |
+|------|---------|
+| AWS account | Signed in to the console. Prefer an IAM user/role over the root user (see Security notes). |
+| Region | **Asia Pacific (Mumbai) ap-south-1.** Some new plans lock an account to one region; if the console says "Region unavailable", upgrade the plan and activate advanced features in *AWS Settings > Projects*, then retry. |
+| Local tools | Python 3.9+ (only to build the zip). |
+| Two e-mail inboxes | One for the sender address, one for the alarm address (they may be the same). |
+
+## 1. Build the code package
+
+```bash
+python scripts/package.py          # -> dist/campusfind.zip
+```
+
+The zip holds the Lambda code at its root and the static website under `site/`.
+
+## 2. Create the artifacts bucket
+
+1. Console > **S3** > **Create bucket** (region ap-south-1).
+2. Name: `campusfind-artifacts-<your-account-id>` (must be globally unique).
+3. Leave *Block all public access* **on**. Create the bucket.
+4. Open the bucket > **Upload** > add `dist/campusfind.zip` **and** `template.yaml` > Upload.
+
+## 3. Create the CloudFormation stack
+
+1. Console > **CloudFormation** > **Create stack** > *With new resources*.
+2. *Choose an existing template* > *Amazon S3 URL*, paste the object URL of `template.yaml`
+   (S3 > the object > **Object URL**), or choose *Upload a template file*.
+3. Stack name: `campusfind`.
+4. Parameters:
+
+| Parameter | Value |
+|-----------|-------|
+| ArtifactBucket | the bucket from step 2 |
+| ArtifactKey | `campusfind.zip` |
+| SenderEmail | address that sends match e-mails (becomes an SES identity) |
+| AlarmEmail | address that receives CloudWatch alarm e-mails |
+| AllowedEmailDomain | `thapar.edu` (empty = anyone can sign up) |
+| CreateSesIdentity | `true`, or `false` if SenderEmail is already verified in SES in this region |
+| DeployVersion | `1` |
+
+5. On the last page tick **"I acknowledge that AWS CloudFormation might create IAM resources"**
+   and create the stack.
+6. Wait for **CREATE_COMPLETE** (about 5-10 minutes; CloudFront is the slow part).
+7. Open the **Outputs** tab. You need `SiteUrl`.
+
+## 4. Verify e-mail (needed once)
+
+Two e-mails arrive within a minute. **Click the link in both:**
+
+1. **Amazon SES** "Verify your email address" - sent to `SenderEmail`.
+2. **Amazon SNS** "Subscription confirmation" - sent to `AlarmEmail`.
+
+**SES sandbox:** new accounts can only send to *verified* addresses. For a demo, verify every
+address that will receive match e-mails: SES > *Identities* > *Create identity* > *Email address*,
+then click the link they receive. To send to anyone, request production access (SES > *Account
+dashboard* > *Request production access*).
+
+## 5. Test the application
+
+1. Open `SiteUrl`. Sign up with an address allowed by `AllowedEmailDomain`. Cognito e-mails a
+   6-digit code; enter it, then sign in.
+2. **Report** > *I lost something* > title "Black backpack", category *Bags*, a location, today's
+   date, upload a photo of a bag.
+3. Open **My reports**. After a few seconds the badge changes from *Analysing photo...* to *lost*
+   and Rekognition tags appear (e.g. `backpack`, `bag`).
+4. Sign out, sign up a **second** (verified) user and report *I found something* with a similar
+   photo, same category/place and a close date.
+5. Both users get a "possible match" e-mail, and *My reports > the item* shows the match with a score.
+
+## 6. Where to look (for the demo)
+
+| Concept | Console location |
+|---------|------------------|
+| Static site + CDN | S3 `campusfind-site-*`, CloudFront distribution "CampusFind" |
+| Photos | S3 `campusfind-photos-*` (private, served only via CloudFront) |
+| REST API | API Gateway > `campusfind-api` > stage `prod` |
+| Functions | Lambda > `campusfind-api`, `campusfind-processor` |
+| NoSQL data | DynamoDB > `campusfind-items` (indexes `type-index`, `owner-index`) |
+| Auth | Cognito > User pools > `campusfind-users` |
+| AI tagging | Rekognition (called by the processor Lambda) |
+| Notifications | SES (match e-mails), SNS topic `campusfind-alarms` |
+| Monitoring | CloudWatch > Dashboards > **CampusFind**; Alarms `campusfind-*`; Log groups `/aws/lambda/campusfind-*` |
+| Least privilege | IAM > Roles > stack roles (each Lambda has only the actions it needs) |
+
+## 7. Updating the code
+
+1. `python scripts/package.py v2` -> `dist/campusfind-v2.zip`, upload it to the artifacts bucket.
+2. CloudFormation > stack > **Update** > *Use existing template* > set `ArtifactKey=campusfind-v2.zip`
+   and bump `DeployVersion` (re-publishes the website).
+
+## 8. Teardown (stop all cost)
+
+1. CloudFormation > delete the `campusfind` stack. The deployer Lambda empties both buckets first.
+2. Empty and delete the artifacts bucket manually.
+3. SES identities created by the stack are removed with it.
+
+## 9. Troubleshooting
+
+| Symptom | Cause / fix |
+|---------|-------------|
+| "Region ... unavailable" in the console | Account plan limited to another region. Upgrade and activate advanced features in AWS Settings. |
+| Stack fails on `SesSenderIdentity` "already exists" | The address is already an SES identity here. Re-create the stack with `CreateSesIdentity=false`. |
+| Stack fails with "explicit deny in a service control policy" | Your AWS Organization blocks that service/action. Ask the org admin or use an account without that SCP. |
+| `ROLLBACK` on `SiteDeployment` | Open CloudWatch log group `/aws/lambda/campusfind-deployer`; usually a wrong `ArtifactKey`. |
+| Sign-up says "Please sign up with your @thapar.edu email" | Domain restriction (`AllowedEmailDomain`). Use an allowed address or set the parameter empty. |
+| No match e-mail | SES sandbox: recipient not verified. Check `/aws/lambda/campusfind-processor` logs for "SES send failed". |
+| Photo stays "Analysing photo..." | Check the processor logs; confirm Rekognition is available in the region and the upload (S3 POST) succeeded. |
+| Browser shows CORS error on upload | Check the photos bucket CORS rule exists (created by the template). |
+
+## 10. Security notes
+
+* Do not run day-to-day work as the **root user**. Create an IAM user (or use IAM Identity Center) and enable MFA.
+* Buckets block all public access; CloudFront uses Origin Access Control; photos upload through short-lived presigned POST (5 MB limit, image types only).
+* The API requires a Cognito ID token on every call; owner e-mails are never returned to other users.
+
+## 11. Cost (Free Tier)
+
+All services are pay-per-use. Lambda, API Gateway, DynamoDB (on-demand), S3, CloudFront, Cognito and CloudWatch are
+free or near-free at demo scale. Rekognition has a 12-month free tier (5,000 images/month). Delete the stack after the
+demo to avoid any residual cost, and set a billing alarm in *Billing > Budgets*.
