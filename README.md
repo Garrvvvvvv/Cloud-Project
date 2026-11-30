@@ -62,6 +62,8 @@ docs/DEPLOYMENT.md   Step-by-step AWS console deployment guide
 
 ```bash
 python -I tests/test_matching.py     # unit tests
+pip install "moto[dynamodb,s3,ses,ssm,rekognition]" boto3
+python tests/test_backend_local.py   # real Lambda handlers vs simulated AWS (full report->match->email flow)
 python scripts/package.py            # build dist/campusfind.zip
 ```
 

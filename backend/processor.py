@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from urllib.parse import unquote_plus
 
 import boto3
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from common import find_matches, log, notify_pair, table
 
@@ -38,7 +38,7 @@ def detect_labels(bucket, key):
         for c in resp.get("ImageProperties", {}).get("DominantColors", []):
             if c.get("PixelPercent", 0) >= 15 and c.get("SimplifiedColor"):
                 labels.add(c["SimplifiedColor"].lower())
-    except (TypeError, ValueError, ClientError) as exc:
+    except (TypeError, ValueError, BotoCoreError, ClientError) as exc:
         log.warning("feature call failed (%s) - falling back to plain DetectLabels", exc)
         resp = rekognition().detect_labels(Image=image, MaxLabels=15, MinConfidence=70)
     for lab in resp.get("Labels", []):
@@ -68,8 +68,9 @@ def process(item_id):
     try:
         table().update_item(
             Key={"itemId": item_id},
-            UpdateExpression="SET labels = :l, processed = :t, processedAt = :now",
+            UpdateExpression="SET #l = :l, #p = :t, processedAt = :now",
             ConditionExpression="attribute_exists(itemId) AND attribute_not_exists(processedAt)",
+            ExpressionAttributeNames={"#l": "labels", "#p": "processed"},   # 'processed' is a DynamoDB reserved word
             ExpressionAttributeValues={
                 ":l": labels, ":t": True,
                 ":now": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -88,7 +89,8 @@ def process(item_id):
 
     table().update_item(
         Key={"itemId": item_id},
-        UpdateExpression="SET matches = :m",
+        UpdateExpression="SET #m = :m",
+        ExpressionAttributeNames={"#m": "matches"},
         ExpressionAttributeValues={":m": [{"itemId": o["itemId"], "score": str(s)} for o, s, _ in matches]},
     )
     for other, score, _ in matches:

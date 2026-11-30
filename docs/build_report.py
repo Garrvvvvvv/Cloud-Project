@@ -112,6 +112,7 @@ BLOCKS = [
      ["Test", "Result"],
      [
          ["6 unit tests of the matching logic (same item matches, different items and found-before-lost do not)", "Passed"],
+         ["4 backend tests running the real api and processor code against simulated AWS: report, photo upload, tagging, match, e-mail to both users, search, ownership rules, validation, Rekognition failure", "Passed (found and fixed a DynamoDB reserved-word bug)"],
          ["CloudFormation template validation (cfn-lint)", "Passed, no errors"],
          ["Stack creation in ap-south-1", "CREATE_COMPLETE (35 resources)"],
          ["Web app reachable over HTTP; config.js generated with real IDs", "HTTP 200, verified"],
