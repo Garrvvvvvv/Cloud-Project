@@ -84,7 +84,7 @@
   }
 
   // ---------- shared bits ----------
-  const photoUrl = (it) => `/photos/${it.itemId}`;
+  const photoUrl = (it) => it.photoUrl || `/photos/${it.itemId}`;
   const fmtDate = (d) => { try { return new Date(d + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); } catch { return d; } };
   const thumb = (it) => h("div", { class: "thumb" },
     it.hasPhoto ? h("img", { src: photoUrl(it), alt: it.title, loading: "lazy", onerror: (e) => { e.target.replaceWith(document.createTextNode("Photo pending")); } })

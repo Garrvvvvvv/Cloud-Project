@@ -19,7 +19,7 @@ from boto3.dynamodb.conditions import Attr, Key
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
-from common import find_matches, log, public_item, query_all, response, table
+from common import find_matches, log, public_item as _public_item, query_all, response, table
 
 CATEGORIES = ["Bags", "Electronics", "Wallets & Cards", "Keys", "Clothing",
               "Books & Stationery", "Water Bottles", "Jewellery & Watches", "ID Cards", "Other"]
@@ -30,6 +30,16 @@ REGION = os.environ.get("AWS_REGION", "ap-south-1")
 _s3 = boto3.client("s3", region_name=REGION,
                    config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}))
 _lambda = boto3.client("lambda")
+
+
+def public_item(item, uid=None):
+    """Public view of an item. Without CloudFront, photos get a short-lived presigned GET URL."""
+    out = _public_item(item, uid)
+    if item.get("photoKey") and os.environ.get("SIGN_PHOTO_URLS") == "true":
+        out["photoUrl"] = _s3.generate_presigned_url(
+            "get_object", Params={"Bucket": os.environ["PHOTOS_BUCKET"], "Key": item["photoKey"]},
+            ExpiresIn=3600)
+    return out
 
 
 class HttpError(Exception):

@@ -67,6 +67,8 @@ python scripts/package.py            # build dist/campusfind.zip
 
 Then follow **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** to deploy through the AWS console.
 
+The template has a `UseCloudFront` parameter (default `true`). Set it to `false` on accounts where CloudFront is not enabled yet; the site is then served from S3 static website hosting and photos via presigned URLs.
+
 ## Team
 
 Garv Noor Sandha (1024170189) and Manya Gupta (1024170192) - Lab L430, Tuesday 8:00 AM. Faculty advisor: Ishani Rana.

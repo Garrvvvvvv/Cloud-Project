@@ -30,9 +30,18 @@ Parameters:
     Type: String
     Default: '1'
     Description: Bump to re-publish the static site files.
+  UseCloudFront:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      true = site and photos served through CloudFront (private buckets, HTTPS).
+      false = fallback for accounts where CloudFront is not enabled yet: site is served by
+      S3 static website hosting (public, HTTP) and photos by short-lived presigned URLs.
 
 Conditions:
   MakeSesIdentity: !Equals [!Ref CreateSesIdentity, 'true']
+  UseCF: !Equals [!Ref UseCloudFront, 'true']
 
 Resources:
   # ------------------------------------------------------------ storage ----
@@ -66,9 +75,13 @@ Resources:
       BucketName: !Sub campusfind-site-${AWS::AccountId}-${AWS::Region}
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
-        BlockPublicPolicy: true
         IgnorePublicAcls: true
-        RestrictPublicBuckets: true
+        BlockPublicPolicy: !If [UseCF, true, false]
+        RestrictPublicBuckets: !If [UseCF, true, false]
+      WebsiteConfiguration: !If
+        - UseCF
+        - !Ref AWS::NoValue
+        - {IndexDocument: index.html, ErrorDocument: index.html}
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
@@ -110,20 +123,29 @@ Resources:
     Type: AWS::S3::BucketPolicy
     Properties:
       Bucket: !Ref SiteBucket
-      PolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Sid: AllowCloudFrontRead
-            Effect: Allow
-            Principal: {Service: cloudfront.amazonaws.com}
-            Action: s3:GetObject
-            Resource: !Sub ${SiteBucket.Arn}/*
-            Condition:
-              StringEquals:
-                AWS:SourceArn: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+      PolicyDocument: !If
+        - UseCF
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: AllowCloudFrontRead
+              Effect: Allow
+              Principal: {Service: cloudfront.amazonaws.com}
+              Action: s3:GetObject
+              Resource: !Sub ${SiteBucket.Arn}/*
+              Condition:
+                StringEquals:
+                  AWS:SourceArn: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: PublicReadStaticSite
+              Effect: Allow
+              Principal: '*'
+              Action: s3:GetObject
+              Resource: !Sub ${SiteBucket.Arn}/*
 
   PhotosBucketPolicy:
     Type: AWS::S3::BucketPolicy
+    Condition: UseCF
     Properties:
       Bucket: !Ref PhotosBucket
       PolicyDocument:
@@ -141,6 +163,7 @@ Resources:
   # ----------------------------------------------------------- delivery ----
   OriginAccessControl:
     Type: AWS::CloudFront::OriginAccessControl
+    Condition: UseCF
     Properties:
       OriginAccessControlConfig:
         Name: !Sub campusfind-oac-${AWS::AccountId}
@@ -150,6 +173,7 @@ Resources:
 
   Distribution:
     Type: AWS::CloudFront::Distribution
+    Condition: UseCF
     Properties:
       DistributionConfig:
         Enabled: true
@@ -185,7 +209,7 @@ Resources:
     Properties:
       Name: /campusfind/site-url
       Type: String
-      Value: !Sub https://${Distribution.DomainName}
+      Value: !If [UseCF, !Sub 'https://${Distribution.DomainName}', !GetAtt SiteBucket.WebsiteURL]
 
   # ----------------------------------------------------------- identity ----
   PreSignUpFunction:
@@ -287,7 +311,7 @@ Resources:
                   - !GetAtt ItemsTable.Arn
                   - !Sub ${ItemsTable.Arn}/index/*
               - Effect: Allow
-                Action: [s3:PutObject, s3:DeleteObject]
+                Action: [s3:PutObject, s3:GetObject, s3:DeleteObject]
                 Resource: !Sub arn:aws:s3:::campusfind-photos-${AWS::AccountId}-${AWS::Region}/photos/*
               - Effect: Allow
                 Action: lambda:InvokeFunction
@@ -385,6 +409,7 @@ Resources:
           TABLE_NAME: !Ref ItemsTable
           PHOTOS_BUCKET: !Sub campusfind-photos-${AWS::AccountId}-${AWS::Region}
           PROCESSOR_FUNCTION: campusfind-processor
+          SIGN_PHOTO_URLS: !If [UseCF, 'false', 'true']
 
   ProcessorFunction:
     Type: AWS::Lambda::Function
@@ -430,7 +455,7 @@ Resources:
 
   SiteDeployment:
     Type: Custom::SiteDeployment
-    DependsOn: [SiteBucketPolicy, PhotosBucketPolicy, ApiStage]
+    DependsOn: [SiteBucketPolicy, ApiStage]
     Properties:
       ServiceToken: !GetAtt DeployerFunction.Arn
       SiteBucket: !Ref SiteBucket
@@ -624,7 +649,7 @@ Resources:
 Outputs:
   SiteUrl:
     Description: Open this in the browser
-    Value: !Sub https://${Distribution.DomainName}
+    Value: !If [UseCF, !Sub 'https://${Distribution.DomainName}', !GetAtt SiteBucket.WebsiteURL]
   ApiUrl:
     Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com/prod
   UserPoolId:

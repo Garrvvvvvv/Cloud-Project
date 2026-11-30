@@ -3,8 +3,10 @@
 Deploys the whole stack into **one AWS region (ap-south-1, Mumbai)** with a single
 CloudFormation stack. Time needed: about 20 minutes, plus a few minutes of waiting.
 
-> Status note: the template passes `cfn-lint` and the matcher has unit tests, but update this
-> guide with anything that differs when you run it in your account.
+> Status: deployed and verified in ap-south-1 (stack `campusfind`, CREATE_COMPLETE). The site, API
+> authorizer, CORS preflight and the `@thapar.edu` sign-up restriction were checked against the live stack.
+> Brand-new AWS accounts may not be allowed to create CloudFront distributions yet - see
+> **step 3a** for the fallback.
 
 ## 0. Prerequisites
 
@@ -47,11 +49,26 @@ The zip holds the Lambda code at its root and the static website under `site/`.
 | AllowedEmailDomain | `thapar.edu` (empty = anyone can sign up) |
 | CreateSesIdentity | `true`, or `false` if SenderEmail is already verified in SES in this region |
 | DeployVersion | `1` |
+| UseCloudFront | `true` (default). Use `false` if CloudFront is blocked on your account (see 3a) |
 
 5. On the last page tick **"I acknowledge that AWS CloudFormation might create IAM resources"**
    and create the stack.
 6. Wait for **CREATE_COMPLETE** (about 5-10 minutes; CloudFront is the slow part).
 7. Open the **Outputs** tab. You need `SiteUrl`.
+
+### 3a. If CloudFront is blocked (new accounts)
+
+If the stack rolls back with `Distribution CREATE_FAILED ... Your account must be verified before you can add
+new CloudFront resources`, AWS has not enabled CloudFront for the account yet (a new-account safeguard). Either
+open an AWS Support case to get the account verified, **or** deploy the fallback:
+
+1. Delete the failed stack (a stack in `ROLLBACK_COMPLETE` cannot be reused).
+2. Create it again with **`UseCloudFront = false`**.
+
+Differences in fallback mode: the site is served by **S3 static website hosting** (public read, plain **HTTP**, URL
+`http://campusfind-site-<account>-<region>.s3-website.<region>.amazonaws.com`), and photos stay private and are shown
+through short-lived presigned URLs created by the API Lambda. Everything else (Cognito, API Gateway, Lambda,
+DynamoDB, Rekognition, SES, CloudWatch) is identical. Switch back with a stack update once CloudFront is enabled.
 
 ## 4. Verify e-mail (needed once)
 
@@ -81,8 +98,8 @@ dashboard* > *Request production access*).
 
 | Concept | Console location |
 |---------|------------------|
-| Static site + CDN | S3 `campusfind-site-*`, CloudFront distribution "CampusFind" |
-| Photos | S3 `campusfind-photos-*` (private, served only via CloudFront) |
+| Static site + CDN | S3 `campusfind-site-*`; CloudFront distribution "CampusFind" (or S3 website endpoint in fallback mode) |
+| Photos | S3 `campusfind-photos-*` (private; via CloudFront, or presigned URLs in fallback mode) |
 | REST API | API Gateway > `campusfind-api` > stage `prod` |
 | Functions | Lambda > `campusfind-api`, `campusfind-processor` |
 | NoSQL data | DynamoDB > `campusfind-items` (indexes `type-index`, `owner-index`) |
@@ -109,6 +126,9 @@ dashboard* > *Request production access*).
 | Symptom | Cause / fix |
 |---------|-------------|
 | "Region ... unavailable" in the console | Account plan limited to another region. Upgrade and activate advanced features in AWS Settings. |
+| `Distribution CREATE_FAILED`: "account must be verified" | CloudFront not enabled on a new account. Use `UseCloudFront=false` (step 3a) or ask AWS Support. |
+| S3 console redirects to "Complete your account setup" | The account registration/plan is incomplete. Finish it in AWS Settings / Billing, then retry. |
+| Console says "Page restricted" / sign-in selector loops | Use one signed-in account per browser profile and keep that console tab open. |
 | Stack fails on `SesSenderIdentity` "already exists" | The address is already an SES identity here. Re-create the stack with `CreateSesIdentity=false`. |
 | Stack fails with "explicit deny in a service control policy" | Your AWS Organization blocks that service/action. Ask the org admin or use an account without that SCP. |
 | `ROLLBACK` on `SiteDeployment` | Open CloudWatch log group `/aws/lambda/campusfind-deployer`; usually a wrong `ArtifactKey`. |
